@@ -26,6 +26,7 @@
 #include "park.h"
 #include "player.h"
 #include "views.h"
+#include "debugcam.h"    // testing only: free fly camera (key C)
 
 void framebuffer_size_callback(GLFWwindow* window, int width, int height);
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods);
@@ -97,7 +98,8 @@ int main()
         // input + update
         // --------------
         processInput(window);
-        updatePlayer(window, deltaTime, currentScene == 0 ? arcadeBounds : parkBounds);
+        if (debugCamOn) updateDebugCam(window, deltaTime);      // WASD flies the test camera
+        else            updatePlayer(window, deltaTime, currentScene == 0 ? arcadeBounds : parkBounds);
         updateInteractions(deltaTime);
         if (currentScene == 0) updateArcade(deltaTime);
         else                   updatePark(deltaTime);
@@ -108,6 +110,12 @@ int main()
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         glm::mat4 view = buildView(currentFrame);
+        if (debugCamOn)
+        {
+            view = debugCam.GetViewMatrix();
+            camEye = debugCam.Position;
+            camFront = debugCam.Front;
+        }
         glm::mat4 projection = buildProjection((float)scrWidth / (float)scrHeight);
 
         lightingShader.use();
@@ -155,6 +163,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     if (key == GLFW_KEY_2)  setViewMode(2);                   // front
     if (key == GLFW_KEY_3)  setViewMode(3);                   // side
     if (key == GLFW_KEY_4)  setViewMode(4);                   // perspective (1st / 3rd person)
+    if (key == GLFW_KEY_C)  debugCamOn = !debugCamOn;         // testing only: free fly camera
 }
 
 // glfw: whenever the window size changed this callback function executes

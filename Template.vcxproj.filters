@@ -80,5 +80,8 @@
     <ClInclude Include="views.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="debugcam.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

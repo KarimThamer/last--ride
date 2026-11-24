@@ -201,6 +201,7 @@
     <ClInclude Include="park.h" />
     <ClInclude Include="player.h" />
     <ClInclude Include="views.h" />
+    <ClInclude Include="debugcam.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

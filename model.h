@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 #include <iostream>
+#include <fstream>
 
 #include "mesh.h"
 #include "shader.h"
@@ -60,8 +61,14 @@ private:
         // texture paths in the file are relative to the model's folder
         directory = path.substr(0, path.find_last_of("/\\"));
         processNode(scene->mRootNode, scene);
+        // print the size of the model (before scaling) to help choose its scale
+        glm::vec3 lo(1e9f), hi(-1e9f);
+        for (const Mesh& m : meshes)
+            for (const Vertex& v : m.vertices) { lo = glm::min(lo, v.Position); hi = glm::max(hi, v.Position); }
+        glm::vec3 size = hi - lo;
         std::cout << "Loaded " << path << " (" << meshes.size() << " meshes, "
-                  << textures_loaded.size() << " textures)" << std::endl;
+                  << textures_loaded.size() << " textures) size " << size.x << " x " << size.y << " x " << size.z
+                  << ", min corner (" << lo.x << ", " << lo.y << ", " << lo.z << ")" << std::endl;
     }
 
     // visit every node, then its children (a model is a tree of meshes)
@@ -145,10 +152,30 @@ private:
     }
 };
 
+// many downloaded models store texture paths from the artist's own PC
+// (e.g. "C:\Users\artist\Desktop\wood.jpg"). If the stored path does not exist,
+// keep only the file name and look next to the model and in a "textures" folder.
+inline std::string findTextureFile(const std::string& path, const std::string& directory)
+{
+    std::string name = path.substr(path.find_last_of("/\\") + 1);
+    std::string candidates[] = {
+        directory + '/' + path,
+        directory + '/' + name,
+        directory + "/textures/" + name,
+        directory + "/../textures/" + name,
+    };
+    for (const std::string& c : candidates)
+    {
+        std::ifstream f(c);
+        if (f.good()) return c;
+    }
+    return directory + '/' + path;   // not found: the error message shows this path
+}
+
 // load an image file into an OpenGL texture (Lab 5 "T": stbi_load -> glTexImage2D)
 inline unsigned int TextureFromFile(const char* path, const std::string& directory)
 {
-    std::string filename = directory + '/' + std::string(path);
+    std::string filename = findTextureFile(std::string(path), directory);
 
     unsigned int textureID;
     glGenTextures(1, &textureID);
