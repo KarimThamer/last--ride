@@ -1,0 +1,22 @@
+# Visual Studio cache and per-user settings
+.vs/
+*.user
+*.suo
+UpgradeLog.htm
+*.bak
+
+# build output (each member builds their own)
+x64/
+Template/x64/
+Debug/
+Release/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.idb
+*.tlog
+
+# keep the Assimp DLLs and libs (teammates need them to build and run)
+!External/assimp/bin/*.dll
+!External/assimp/lib/*.lib
