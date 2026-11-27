@@ -50,7 +50,32 @@ struct DirLight {
     vec3 specular;
 };
 
-// TODO (Member 4): add PointLight and SpotLight structs from Lab 5 ch. 6
+struct PointLight {
+    vec3 position;
+
+    float constant;
+    float linear;
+    float quadratic;
+
+    vec3 ambient;
+    vec3 diffuse;
+    vec3 specular;
+};
+
+struct SpotLight {
+    vec3 position;
+    vec3 direction;
+    float cutOff;
+    float outerCutOff;
+
+    float constant;
+    float linear;
+    float quadratic;
+
+    vec3 ambient;
+    vec3 diffuse;
+    vec3 specular;
+};
 
 in vec3 FragPos;
 in vec3 Normal;
@@ -63,9 +88,13 @@ uniform vec3 tint;                    // colour-change animations (set by drawOb
 
 uniform vec3 viewPos;
 uniform DirLight dirLight;
+uniform PointLight pointLight;
+uniform SpotLight spotLight;
 
 // function prototypes
 vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, vec3 tex);
+vec3 CalcPointLight(PointLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec3 tex);
+vec3 CalcSpotLight(SpotLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec3 tex);
 
 void main()
 {
@@ -76,7 +105,10 @@ void main()
 
     // phase 1: directional lighting
     vec3 result = CalcDirLight(dirLight, norm, viewDir, tex);
-    // TODO (Member 4): phase 2 point lights, phase 3 spot light (flashlight)
+    // phase 2: point light
+    result += CalcPointLight(pointLight, norm, FragPos, viewDir, tex);
+    // phase 3: spot light (flashlight)
+    result += CalcSpotLight(spotLight, norm, FragPos, viewDir, tex);
 
     FragColor = vec4(result, 1.0);
 }
@@ -94,6 +126,54 @@ vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, vec3 tex)
     vec3 ambient = light.ambient * tex;
     vec3 diffuse = light.diffuse * diff * tex;
     vec3 specular = light.specular * spec * specularStrength;
+    return (ambient + diffuse + specular);
+}
+
+// calculates the color when using a point light.
+vec3 CalcPointLight(PointLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec3 tex)
+{
+    vec3 lightDir = normalize(light.position - fragPos);
+    // diffuse shading
+    float diff = max(dot(normal, lightDir), 0.0);
+    // specular shading
+    vec3 reflectDir = reflect(-lightDir, normal);
+    float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);
+    // attenuation
+    float distance = length(light.position - fragPos);
+    float attenuation = 1.0 / (light.constant + light.linear * distance + light.quadratic * (distance * distance));
+    // combine results
+    vec3 ambient = light.ambient * tex;
+    vec3 diffuse = light.diffuse * diff * tex;
+    vec3 specular = light.specular * spec * specularStrength;
+    ambient *= attenuation;
+    diffuse *= attenuation;
+    specular *= attenuation;
+    return (ambient + diffuse + specular);
+}
+
+// calculates the color when using a spot light.
+vec3 CalcSpotLight(SpotLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec3 tex)
+{
+    vec3 lightDir = normalize(light.position - fragPos);
+    // diffuse shading
+    float diff = max(dot(normal, lightDir), 0.0);
+    // specular shading
+    vec3 reflectDir = reflect(-lightDir, normal);
+    float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);
+    // attenuation
+    float distance = length(light.position - fragPos);
+    float attenuation = 1.0 / (light.constant + light.linear * distance + light.quadratic * (distance * distance));
+    // spotlight intensity
+    float theta = dot(lightDir, normalize(-light.direction));
+    float epsilon = light.cutOff - light.outerCutOff;
+    float intensity = clamp((theta - light.outerCutOff) / epsilon, 0.0, 1.0);
+    // combine results
+    vec3 ambient = light.ambient * tex;
+    vec3 diffuse = light.diffuse * diff * tex;
+    vec3 specular = light.specular * spec * specularStrength;
+    ambient *= attenuation * intensity;
+    diffuse *= attenuation * intensity;
+    specular *= attenuation * intensity;
     return (ambient + diffuse + specular);
 }
 )";
@@ -119,15 +199,56 @@ void setLights(const Shader& s, const glm::vec3& eye, const glm::vec3& front, fl
     glm::vec3 moon = (currentScene == 0) ? glm::vec3(0.45f, 0.45f, 0.6f)    // arcade: through windows
                                          : glm::vec3(0.55f, 0.55f, 0.7f);   // park: open sky
     moon *= lightLevel;
+
+    // point light: pink neon sign in the arcade, warm lamp post in the park
+    glm::vec3 lampPos = glm::vec3(5.8f, 2.5f, 0.0f);
+    glm::vec3 lampColor = glm::vec3(1.0f, 0.2f, 0.8f);
+    if (currentScene == 1)
+    {
+        lampPos = glm::vec3(2.5f, 3.0f, 0.5f);
+        lampColor = glm::vec3(1.0f, 0.8f, 0.5f);
+    }
+    // soft flicker
+    float flicker = 0.8f + 0.2f * sin(time * 3.0f);
+
+    // flashlight colour
+    glm::vec3 torch = glm::vec3(1.0f, 1.0f, 0.9f);
+
+    // horror: everything dim and red, the lamp flickers hard and swings
+    if (horror)
+    {
+        moon = moon * 0.3f;
+        lampColor = glm::vec3(1.0f, 0.0f, 0.0f);
+        torch = glm::vec3(0.6f, 0.1f, 0.1f);
+        if (sin(time * 20.0f) > 0.3f) flicker = 1.0f;
+        else flicker = 0.1f;
+        lampPos.z = lampPos.z + sin(time) * 1.5f;
+    }
+    if (!flashlightOn) torch = glm::vec3(0.0f);
+
     s.setVec3("dirLight.direction", -0.2f, -1.0f, -0.3f);
     s.setVec3("dirLight.ambient", moon * 0.18f);
     s.setVec3("dirLight.diffuse", moon);
     s.setVec3("dirLight.specular", moon * 0.8f);
 
-    // TODO (Member 4): point light per scene (arcade: neon sign, park: lamp post),
-    //                  flickering with sin(time)
-    // TODO (Member 4): spotlight = flashlight at eye, pointing along front (if flashlightOn)
-    // TODO (Member 4): if (horror) dim + redden the lights, flicker hard, sway the point light
+    s.setVec3("pointLight.position", lampPos);
+    s.setVec3("pointLight.ambient", lampColor * 0.05f);
+    s.setVec3("pointLight.diffuse", lampColor * flicker * lightLevel);
+    s.setVec3("pointLight.specular", lampColor * flicker);
+    s.setFloat("pointLight.constant", 1.0f);
+    s.setFloat("pointLight.linear", 0.09f);
+    s.setFloat("pointLight.quadratic", 0.032f);
+
+    s.setVec3("spotLight.position", eye);
+    s.setVec3("spotLight.direction", front);
+    s.setVec3("spotLight.ambient", 0.0f, 0.0f, 0.0f);
+    s.setVec3("spotLight.diffuse", torch);
+    s.setVec3("spotLight.specular", torch);
+    s.setFloat("spotLight.constant", 1.0f);
+    s.setFloat("spotLight.linear", 0.09f);
+    s.setFloat("spotLight.quadratic", 0.032f);
+    s.setFloat("spotLight.cutOff", glm::cos(glm::radians(12.5f)));
+    s.setFloat("spotLight.outerCutOff", glm::cos(glm::radians(17.5f)));
 }
 
 #endif
