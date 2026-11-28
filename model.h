@@ -1,4 +1,11 @@
-
+// =====================================================================
+//  DMET502 - Project 2
+//  model.h : loads a 3D model file with Assimp (learnopengl.com/Model-Loading/Model)
+//  Parses the file, walks the node tree, turns every aiMesh into our
+//  own Mesh, and caches textures so one image is never loaded twice.
+//  Usage (Lab 4):   Model ourModel("models/backpack/backpack.obj");
+//                   ourModel.Draw(ourShader);
+// =====================================================================
 #ifndef MODEL_H
 #define MODEL_H
 
@@ -120,7 +127,7 @@ private:
         for (unsigned int i = 0; i < mat->GetTextureCount(type); i++)
         {
             aiString str;
-            mat->GetTexture(type, i, &str)2;
+            mat->GetTexture(type, i, &str);
             bool skip = false;
             for (unsigned int j = 0; j < textures_loaded.size(); j++)
             {
