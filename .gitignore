@@ -20,3 +20,4 @@ Release/
 # keep the Assimp DLLs and libs (teammates need them to build and run)
 !External/assimp/bin/*.dll
 !External/assimp/lib/*.lib
+enc_temp_folder/
