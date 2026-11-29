@@ -1,0 +1,11 @@
+Model Information:
+* title:	boxing machine
+* source:	https://sketchfab.com/3d-models/boxing-machine-908d2f834c0d4e5fa708b3df1883f7b6
+* author:	ikkakadoen (https://sketchfab.com/ikkakadoen)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "boxing machine" (https://sketchfab.com/3d-models/boxing-machine-908d2f834c0d4e5fa708b3df1883f7b6) by ikkakadoen (https://sketchfab.com/ikkakadoen) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
