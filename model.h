@@ -35,9 +35,11 @@ public:
     std::vector<Mesh>    meshes;
     std::string          directory;
 
-    Model(const std::string& path)
+    // bakeParts = true: some files keep each part's position in the file's node
+    // tree (which this loader otherwise ignores) -> bake it into the vertices
+    Model(const std::string& path, bool bakeParts = false)
     {
-        loadModel(path);
+        loadModel(path, bakeParts);
     }
 
     void Draw(const Shader& shader) const
@@ -47,11 +49,16 @@ public:
     }
 
 private:
-    void loadModel(const std::string& path)
+    void loadModel(const std::string& path, bool bakeParts)
     {
         Assimp::Importer importer;
-        const aiScene* scene = importer.ReadFile(path,
-            aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs | aiProcess_CalcTangentSpace);
+        unsigned int flags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs | aiProcess_CalcTangentSpace;
+        if (bakeParts)
+        {
+            flags |= aiProcess_PreTransformVertices;
+            importer.SetPropertyBool(AI_CONFIG_PP_PTV_KEEP_HIERARCHY, true);   // keep the parts separate
+        }
+        const aiScene* scene = importer.ReadFile(path, flags);
 
         if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
         {

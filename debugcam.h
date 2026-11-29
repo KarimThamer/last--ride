@@ -6,6 +6,7 @@
 //    W / S / A / D   fly forward / back / left / right
 //    arrow keys      look around
 //    Space / Ctrl    up / down        Shift   faster
+//    5 6 7 8         start interaction 0 1 2 3 of the current scene (test)
 //  Turn it off by default (debugCamOn = false) once views.h is finished.
 // =====================================================================
 #ifndef DEBUGCAM_H
@@ -37,6 +38,20 @@ void updateDebugCam(GLFWwindow* window, float dt)
     if (glfwGetKey(window, GLFW_KEY_UP)    == GLFW_PRESS) dy += turn;
     if (glfwGetKey(window, GLFW_KEY_DOWN)  == GLFW_PRESS) dy -= turn;
     if (dx != 0.0f || dy != 0.0f) debugCam.ProcessMouseMovement(dx, dy);
+
+    // TEST KEYS 5 6 7 8: start interaction 0 1 2 3 of the current scene directly,
+    // without walking up and pressing E (the real E system is in views.h)
+    static bool wasDown[4] = { false, false, false, false };
+    for (int i = 0; i < 4; i++)
+    {
+        bool down = glfwGetKey(window, GLFW_KEY_5 + i) == GLFW_PRESS;
+        if (down && !wasDown[i])                    // react once per press
+        {
+            if (currentScene == 0) startArcadeInteraction(i);
+            else                   startParkInteraction(i);
+        }
+        wasDown[i] = down;
+    }
 }
 
 #endif
