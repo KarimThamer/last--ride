@@ -189,6 +189,14 @@ inline unsigned int TextureFromFile(const char* path, const std::string& directo
 
     int width, height, nrComponents;
     unsigned char* data = stbi_load(filename.c_str(), &width, &height, &nrComponents, 0);
+    if (data && nrComponents == 2)
+    {
+        // grey + alpha images (2 bytes per pixel) have no matching format below:
+        // reload them as RGBA (4 bytes per pixel), otherwise OpenGL reads past the end of the data
+        stbi_image_free(data);
+        data = stbi_load(filename.c_str(), &width, &height, &nrComponents, 4);
+        nrComponents = 4;
+    }
     if (data)
     {
         GLenum format = GL_RGB;

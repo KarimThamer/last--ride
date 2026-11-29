@@ -10,7 +10,7 @@
 #include "scene.h"
 
 // the 8 models of this scene (index names)
-enum ArcadeModel { VENDING, ARCADE_MACHINE, CLAW_MACHINE, PRIZE_WHEEL, PRIZE_COUNTER, GAME_CONSOLE, SOFA, NEON_SIGN, ARCADE_COUNT };
+enum ArcadeModel { VENDING, ARCADE_MACHINE, CLAW_MACHINE, PRIZE_WHEEL, PRIZE_COUNTER, GAME_CONSOLE, SOFA, BASKETBALL, ARCADE_COUNT };
 SceneObject arcade[ARCADE_COUNT];
 
 // the walkable room (12 x 8)
@@ -153,6 +153,32 @@ void addTexture(SceneObject& o, int mesh, const char* file, const std::string& f
     o.model->meshes[mesh].textures.push_back(t);
 }
 
+// split ONE piece out of a mesh: every triangle whose centre is closer than `radius`
+// to `centre` goes into a NEW mesh (added at the end of the list); the rest stay.
+// returns the number of the new mesh
+int BALL_MESH = 0;   // the thrown basketball's mesh number (set in loadArcade)
+
+int splitMesh(SceneObject& o, int mesh, glm::vec3 centre, float radius)
+{
+    std::vector<Vertex>       vertices = o.model->meshes[mesh].vertices;   // copies
+    std::vector<unsigned int> indices  = o.model->meshes[mesh].indices;
+    std::vector<Texture>      textures = o.model->meshes[mesh].textures;
+
+    std::vector<unsigned int> piece, rest;
+    for (size_t i = 0; i + 2 < indices.size(); i += 3)   // one triangle = 3 indices
+    {
+        glm::vec3 c = (vertices[indices[i]].Position + vertices[indices[i + 1]].Position
+                     + vertices[indices[i + 2]].Position) / 3.0f;
+        std::vector<unsigned int>& dst = (glm::length(c - centre) < radius) ? piece : rest;
+        dst.push_back(indices[i]);
+        dst.push_back(indices[i + 1]);
+        dst.push_back(indices[i + 2]);
+    }
+    o.model->meshes[mesh] = Mesh(vertices, rest, textures);       // the mesh without the piece
+    o.model->meshes.push_back(Mesh(vertices, piece, textures));   // the piece on its own
+    return (int)o.model->meshes.size() - 1;
+}
+
 // load every model ONCE (called by main.cpp after glad is ready)
 void loadArcade()
 {
@@ -199,6 +225,16 @@ void loadArcade()
     arcade[PRIZE_WHEEL].model = new Model("models/arcade/prize_wheel/scene.gltf", true);
     arcade[PRIZE_WHEEL].pos = glm::vec3(-1.5f, 0.02f, -0.35f);
     arcade[PRIZE_WHEEL].scale = glm::vec3(0.26f);
+
+    // basketball arcade ("Basketball Arcade" by LordSamueliSolo / Lady Lion Studios, Sketchfab, CC BY)
+    arcade[BASKETBALL].model = new Model("models/arcade/basketball/scene.gltf", true);
+    arcade[BASKETBALL].pos = glm::vec3(4.156f, -0.009f, -0.033f);
+    arcade[BASKETBALL].rot = glm::vec3(0.0f, 180.0f, 0.0f);
+    arcade[BASKETBALL].scale = glm::vec3(0.016f);
+    // mesh 0 holds all 4 balls (each 11.3 wide). Take out the front one (centre below,
+    // radius 7 > 11.3 / 2) as its own mesh, so only that ball gets thrown
+    BALL_MESH = splitMesh(arcade[BASKETBALL], 0, glm::vec3(76.28f, 48.35f, 3.08f), 7.0f);
+
   
 
     // toys: the file does not link their texture, so we add it ourselves
@@ -213,7 +249,7 @@ void loadArcade()
     arcadeTargets[0] = { "Arcade machine", glm::vec3(-4.0f, 0.0f, -3.3f), 2.0f, 35.0f, glm::vec3(-4.0f, 1.6f, -1.6f), glm::vec3(-4.0f, 1.3f, -3.3f) };
     arcadeTargets[1] = { "Claw machine",   glm::vec3( 1.5f, 0.0f, -3.2f), 1.8f, 30.0f, glm::vec3( 1.5f, 1.8f, -1.6f), glm::vec3( 1.5f, 1.4f, -3.2f) };
     arcadeTargets[2] = { "Prize wheel",        glm::vec3(-1.5f, 0.0f, -3.2f), 1.8f, 30.0f, glm::vec3(-1.5f, 2.0f, -1.8f), glm::vec3(-1.5f, 0.9f, -3.2f) };
-    arcadeTargets[3] = { "Neon sign",      glm::vec3( 5.8f, 2.5f,  0.0f), 3.5f, 40.0f, glm::vec3( 3.0f, 2.0f,  0.0f), glm::vec3( 5.8f, 2.5f,  0.0f) };
+    arcadeTargets[3] = { "Basketball", glm::vec3(5.3f, 0.0f, 0.0f), 2.5f, 35.0f, glm::vec3(3.0f, 1.8f, 0.0f), glm::vec3(5.3f, 1.2f, 0.0f) };
 }
 
 // called by the interaction system when the player presses E on target i
@@ -308,6 +344,51 @@ glm::mat4 wheelSpin(float t)
     m = glm::translate(m, -WHEEL_AXLE);                                      // 1. centre at the origin
     return m;
 }
+// ---------------------------------------------------------------------
+// interaction 3: a ball flies in an arc into the hoop, drops through the net,
+// squashes when it lands and rolls back to the pit
+// ---------------------------------------------------------------------
+// BALL_MESH is declared near the top of the file (set by splitMesh in loadArcade)
+const glm::vec3 BALL_CENTRE = glm::vec3(76.28f, 48.35f, 3.08f);   // centre of the thrown ball, FILE units
+const glm::vec3 TO_HOOP     = glm::vec3(-31.0f, 101.5f, -2.0f) - BALL_CENTRE;   // hoop - ball = (-107.28, 53.15, -5.08)
+const float     ARC_HEIGHT = 40.0f;                              // how much higher than a straight line
+
+glm::mat4 ballThrow(float t)
+{
+    glm::vec3 offset(0.0f);                 // where the ball is, relative to its start
+    glm::vec3 squash(1.0f);                 // its scale (1,1,1 = round)
+
+    if (t < 1.2f)                           // 1. flying: straight line to the hoop + a bump upwards
+    {
+        float p = t / 1.2f;
+        offset = TO_HOOP * p;
+        offset.y += ARC_HEIGHT * 4.0f * p * (1.0f - p);
+    }
+    else if (t < 1.5f)                      // 2. dropping through the net
+    {
+        float p = (t - 1.2f) / 0.3f;
+        offset = TO_HOOP + glm::vec3(0.0f, -20.0f * p, 0.0f);
+    }
+    else if (t < 1.75f)                     // 3. squash on landing, then back to round
+    {
+        offset = TO_HOOP + glm::vec3(0.0f, -20.0f, 0.0f);
+        float k = sin(3.14159f * (t - 1.5f) / 0.25f);          // 0 -> 1 -> 0
+        squash = glm::vec3(1.0f + 0.25f * k, 1.0f - 0.35f * k, 1.0f + 0.25f * k);
+    }
+    else if (t < 3.6f)                      // 4. rolling back to the pit
+    {
+        float p = glm::smoothstep(1.75f, 3.6f, t);
+        offset = (TO_HOOP + glm::vec3(0.0f, -20.0f, 0.0f)) * (1.0f - p);
+    }
+    // after 3.6 s: offset 0, squash 1 -> exactly the starting state
+
+    glm::mat4 m = glm::mat4(1.0f);
+    m = glm::translate(m, offset);                  // 3. move along the path
+    m = glm::translate(m, BALL_CENTRE);             // 2b. back to its place
+    m = glm::scale(m, squash);                      // 2a. squash around its own centre
+    m = glm::translate(m, -BALL_CENTRE);            // 1. centre at the origin
+    return m;
+}
 
 // draw the scene
 void drawArcade(const Shader& s, float time)
@@ -341,6 +422,16 @@ void drawArcade(const Shader& s, float time)
             drawMesh(s, arcade[i], WHEEL_MESH, spin);   // wheel, spinning during interaction 2     
             drawMesh(s, arcade[i], 15);    // needle
             // not drawn: 1-14 (text labels, their font texture is not included)
+        }   
+        else if (i == BASKETBALL)
+        {
+            int parts[6] = { 1, 5, 2, 3, 4, 6 };            // frame, wood, backboard, hoop, net, netting
+            for (int p = 0; p < 6; p++)
+                drawMesh(s, arcade[i], parts[p]);
+            glm::mat4 ball = arcadeActive[3] ? ballThrow(arcadeTimer[3]) : glm::mat4(1.0f);
+            drawMesh(s, arcade[i], 0);                       // the other 3 balls, resting in the pit
+            drawMesh(s, arcade[i], BALL_MESH, ball);         // the front ball, thrown during interaction 3
+            // not drawn: 7 (Sketchfab's huge background sphere)
         }
         else
             drawObject(s, arcade[i]);
