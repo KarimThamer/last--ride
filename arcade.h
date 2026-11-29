@@ -10,7 +10,7 @@
 #include "scene.h"
 
 // the 8 models of this scene (index names)
-enum ArcadeModel { VENDING, ARCADE_MACHINE, CLAW_MACHINE, PINBALL, PRIZE_COUNTER, GAME_CONSOLE, SOFA, NEON_SIGN, ARCADE_COUNT };
+enum ArcadeModel { VENDING, ARCADE_MACHINE, CLAW_MACHINE, PRIZE_WHEEL, PRIZE_COUNTER, GAME_CONSOLE, SOFA, NEON_SIGN, ARCADE_COUNT };
 SceneObject arcade[ARCADE_COUNT];
 
 // the walkable room (12 x 8)
@@ -97,6 +97,24 @@ unsigned int makeArcadeCeilingTexture()
     return uploadTexture(data, size);
 }
 
+// claw: scratched, slightly rusty grey metal (its real texture was not included)
+unsigned int makeClawMetalTexture()
+{
+    const int size = 128;
+    unsigned char* data = new unsigned char[size * size * 3];
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            glm::vec3 c = glm::vec3(0.55f, 0.56f, 0.58f);                      // steel grey
+            c *= 0.85f + 0.15f * noise(x, y);                                  // fine grain
+            if (noise(x / 2, y * 3) > 0.97f) c *= 1.3f;                        // thin bright scratches
+            float rust = smoothNoise(x, y, 16, size, 7);
+            c = glm::mix(c, glm::vec3(0.40f, 0.22f, 0.10f), 0.6f * glm::smoothstep(0.6f, 0.9f, rust)); // rust spots
+            setPixel(data, size, x, y, c);
+        }
+    return uploadTexture(data, size);
+} 
+
 void loadArcadeRoom()
 {
     unsigned int floorTex   = makeArcadeFloorTexture();
@@ -119,10 +137,21 @@ void loadArcadeRoom()
     arcadeRoom[5] = makeSurface(shortWall, wallTex,    glm::vec3( halfW, midH, 0.0f),     0.0f, -90.0f);  // right wall
 }
 
-// the 4 interactive objects, in this order: 0 arcade machine, 1 claw, 2 pinball, 3 neon sign
+// the 4 interactive objects, in this order: 0 arcade machine, 1 claw, 2 prize wheel, 3 neon sign
 Interactable arcadeTargets[4];
 bool  arcadeActive[4] = { false, false, false, false };
 float arcadeTimer[4]  = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+// give mesh number `mesh` of a model an image as its diffuse texture
+// (for files that do not link their textures, same idea as Alia's bench in park.h)
+void addTexture(SceneObject& o, int mesh, const char* file, const std::string& folder)
+{
+    Texture t;
+    t.id   = TextureFromFile(file, folder);
+    t.type = "texture_diffuse";
+    t.path = file;
+    o.model->meshes[mesh].textures.push_back(t);
+}
 
 // load every model ONCE (called by main.cpp after glad is ready)
 void loadArcade()
@@ -140,11 +169,50 @@ void loadArcade()
     arcade[VENDING].rot   = glm::vec3(-90.0f, 90.0f, 0.0f);
     arcade[VENDING].scale = glm::vec3(0.85f);
 
+    // arcade machine ("Cat Arcade Machine (4K)" by Minh Nguyen, Sketchfab)
+    // "true" = bake each part's position from the file (otherwise the glass is out of place)
+    arcade[ARCADE_MACHINE].model = new Model("models/arcade/arcade_machine/source/arcade2 Mesh Official.fbx", true);
+    // the file has no texture links: give each of its 2 meshes its image ourselves
+    addTexture(arcade[ARCADE_MACHINE], 0, "arcade2_BaseColor)_1.jpg", "models/arcade/arcade_machine/textures");  // cabinet body
+    addTexture(arcade[ARCADE_MACHINE], 1, "arcade2_BaseColor).jpg",   "models/arcade/arcade_machine/textures");  // glass + screen
+    // the file is Y-up, in centimetres: 109.5 x 209 x 92 cm, but NOT centred at 0:
+    // its centre is at x = -166.7, z = 170.5 (bottom already at y = 0).
+    // scale 0.009 -> 1.88 m tall, 0.99 m wide, 0.83 m deep.
+    // we want its centre at (-4, 0, -3.535) (back wall at z = -4, half depth 0.415, gap 0.05),
+    // so pos = wanted centre - scale * file centre = (-4 + 1.500, 0, -3.535 - 1.534)
+    arcade[ARCADE_MACHINE].pos   = glm::vec3(-2.5f, 0.0f, -5.069f);
+    arcade[ARCADE_MACHINE].scale = glm::vec3(0.009f);
+
+    arcade[CLAW_MACHINE].model = new Model("models/arcade/claw_machine/source/Claw_FBX.fbx");
+    arcade[CLAW_MACHINE].pos = glm::vec3(0.259f, 0.003f, 0.108f);
+    arcade[CLAW_MACHINE].scale = glm::vec3(0.442f);
+
+    // claw: replace the missing .psd with the metal texture
+    Texture metal;
+    metal.id = makeClawMetalTexture();
+    metal.type = "texture_diffuse";
+    metal.path = "generated_claw_metal";
+    arcade[CLAW_MACHINE].model->meshes[1].textures.clear();     // remove the broken .psd entry first!
+    arcade[CLAW_MACHINE].model->meshes[1].textures.push_back(metal);
+
+    // prize wheel ("Wheel of Fortune" by nyu_grad_alley_2020, Sketchfab, CC BY)
+    arcade[PRIZE_WHEEL].model = new Model("models/arcade/prize_wheel/scene.gltf", true);
+    arcade[PRIZE_WHEEL].pos = glm::vec3(-1.5f, 0.02f, -0.35f);
+    arcade[PRIZE_WHEEL].scale = glm::vec3(0.26f);
+  
+
+    // toys: the file does not link their texture, so we add it ourselves
+    int toyMeshes[5] = { 11, 12, 14, 15, 16 };
+    for (int t = 0; t < 5; t++)
+        addTexture(arcade[CLAW_MACHINE], toyMeshes[t], "Claw_Machine_Toys_Diffuse_1.png", "models/arcade/claw_machine/textures");
+  
+  
+
     // interaction zones (name, position, range, max angle, focus camera position, focus target)
     // TODO (Member 1): set real positions once the models are placed
     arcadeTargets[0] = { "Arcade machine", glm::vec3(-4.0f, 0.0f, -3.3f), 2.0f, 35.0f, glm::vec3(-4.0f, 1.6f, -1.6f), glm::vec3(-4.0f, 1.3f, -3.3f) };
     arcadeTargets[1] = { "Claw machine",   glm::vec3( 1.5f, 0.0f, -3.2f), 1.8f, 30.0f, glm::vec3( 1.5f, 1.8f, -1.6f), glm::vec3( 1.5f, 1.4f, -3.2f) };
-    arcadeTargets[2] = { "Pinball",        glm::vec3(-1.5f, 0.0f, -3.2f), 1.8f, 30.0f, glm::vec3(-1.5f, 2.0f, -1.8f), glm::vec3(-1.5f, 0.9f, -3.2f) };
+    arcadeTargets[2] = { "Prize wheel",        glm::vec3(-1.5f, 0.0f, -3.2f), 1.8f, 30.0f, glm::vec3(-1.5f, 2.0f, -1.8f), glm::vec3(-1.5f, 0.9f, -3.2f) };
     arcadeTargets[3] = { "Neon sign",      glm::vec3( 5.8f, 2.5f,  0.0f), 3.5f, 40.0f, glm::vec3( 3.0f, 2.0f,  0.0f), glm::vec3( 5.8f, 2.5f,  0.0f) };
 }
 
@@ -157,19 +225,127 @@ void resetArcadeInteraction(int i) { arcadeActive[i] = false; arcadeTimer[i] = 0
 void updateArcade(float dt)
 {
     for (int i = 0; i < 4; i++)
-        if (arcadeActive[i]) arcadeTimer[i] += dt;
+        if (arcadeActive[i])
+        {
+            arcadeTimer[i] += dt;
+            if (arcadeTimer[i] > INTERACT_TIME)   // animation over -> back to the initial state
+                resetArcadeInteraction(i);
+        }
     // TODO (Member 1): if (horror) animate objects slowly on their own
 }
 
-// draw the scene (ground and walls included later)
+// draw only ONE mesh of a model (e.g. just the screen), with its own extra matrix and tint
+void drawMesh(const Shader& s, const SceneObject& o, int mesh,
+              const glm::mat4& extra = glm::mat4(1.0f), const glm::vec3& tint = glm::vec3(1.0f))
+{
+    if (o.model == nullptr) return;
+    s.setMat4("model", objectMatrix(o) * extra);
+    s.setVec3("tint", tint);
+    o.model->meshes[mesh].Draw(s);
+}
+
+// ---------------------------------------------------------------------
+// interaction 0: the arcade machine's screen turns on and cycles colours
+// ---------------------------------------------------------------------
+const int ARCADE_SCREEN_MESH = 1;   // mesh 1 = glass + screen, mesh 0 = cabinet
+
+glm::vec3 arcadeScreenTint(float t)
+{
+    // 4 colours, each shown for 0.5 s, blending smoothly into the next
+    glm::vec3 colours[4] = {
+        glm::vec3(1.0f, 0.15f, 0.15f),   // red
+        glm::vec3(0.15f, 1.0f, 0.3f),    // green
+        glm::vec3(0.2f, 0.4f, 1.0f),     // blue
+        glm::vec3(1.0f, 0.2f, 1.0f),     // magenta
+    };
+    float step  = t / 0.5f;                       // which colour we are on (with fraction)
+    int   a     = (int)step % 4;                  // current colour
+    int   b     = (a + 1) % 4;                    // next colour
+    float blend = step - (int)step;               // 0..1 between them
+    glm::vec3 c = glm::mix(colours[a], colours[b], blend);
+
+    float flicker  = 0.8f + 0.2f * sin(t * 40.0f);               // fast CRT flicker
+    float fadeIn   = glm::clamp(t / 0.3f, 0.0f, 1.0f);           // switch on over 0.3 s
+    float fadeOut  = glm::clamp((INTERACT_TIME - t) / 0.3f, 0.0f, 1.0f);  // switch off at the end
+    float strength = 6.0f * flicker * fadeIn * fadeOut;          // the screen texture is very dark -> boost
+
+    // strength 0 -> tint 1 (normal); full strength -> bright colour
+    return glm::mix(glm::vec3(1.0f), c * 6.0f, strength / 6.0f);
+}
+
+// ---------------------------------------------------------------------
+// interaction 1: the claw drops into the toys, grabs, and rises again
+// ---------------------------------------------------------------------
+const int   CLAW_MESH = 1;
+const float CLAW_DROP = 0.55f;   // in the FILE's units (x 0.442 scale = about 24 cm)
+
+glm::mat4 clawAnimation(float t)
+{
+    float down;                                                        // 0 = top, 1 = fully down
+    if (t < 1.5f) down = glm::smoothstep(0.0f, 1.5f, t);          // lowering
+    else if (t < 2.2f) down = 1.0f;                                    // grabbing
+    else if (t < 3.7f) down = 1.0f - glm::smoothstep(2.2f, 3.7f, t);  // rising
+    else               down = 0.0f;                                    // back at the top
+
+    float shake = (t > 1.5f && t < 2.2f) ? 0.02f * sin(t * 60.0f) : 0.0f;   // small side shake while grabbing
+    return glm::translate(glm::mat4(1.0f), glm::vec3(shake, -CLAW_DROP * down, 0.0f));
+}
+// ---------------------------------------------------------------------
+// interaction 2: the prize wheel spins fast, slows down and stops
+// ---------------------------------------------------------------------
+const int       WHEEL_MESH = 0;
+const glm::vec3 WHEEL_AXLE = glm::vec3(0.0f, 4.03f, -11.87f);   // centre of the wheel, in FILE units
+
+glm::mat4 wheelSpin(float t)
+{
+    float p = glm::clamp(t / 3.5f, 0.0f, 1.0f);   // progress 0..1 over 3.5 s
+    float eased = 1.0f - pow(1.0f - p, 3.0f);          // fast at the start, slow at the end
+    float angle = eased * 3.0f * 360.0f;               // exactly 3 full turns -> ends where it started
+
+    glm::mat4 m = glm::mat4(1.0f);
+    m = glm::translate(m, WHEEL_AXLE);                                       // 3. move back
+    m = glm::rotate(m, glm::radians(-angle), glm::vec3(0.0f, 0.0f, 1.0f));   // 2. spin around z
+    m = glm::translate(m, -WHEEL_AXLE);                                      // 1. centre at the origin
+    return m;
+}
+
+// draw the scene
 void drawArcade(const Shader& s, float time)
 {
     for (int i = 0; i < 6; i++)
         drawSurface(s, arcadeRoom[i]);
 
-    // TODO (Member 1): use arcadeTimer[i] to build the "extra" matrix or tint of each interactive part
     for (int i = 0; i < ARCADE_COUNT; i++)
-        drawObject(s, arcade[i]);
+    {
+        if (i == ARCADE_MACHINE)
+        {
+            // cabinet normal, screen tinted while interaction 0 runs
+            glm::vec3 screen = arcadeActive[0] ? arcadeScreenTint(arcadeTimer[0]) : glm::vec3(1.0f);
+            drawMesh(s, arcade[i], 0);
+            drawMesh(s, arcade[i], ARCADE_SCREEN_MESH, glm::mat4(1.0f), screen);
+        }
+        else if (i == CLAW_MACHINE)
+        {
+            drawMesh(s, arcade[i], 2);                       // cabinet
+            glm::mat4 claw = arcadeActive[1] ? clawAnimation(arcadeTimer[1]) : glm::mat4(1.0f);
+            drawMesh(s, arcade[i], CLAW_MESH, claw);         // the claw, moving during interaction 1                     
+            int toys[5] = { 11, 12, 14, 15, 16 };            // the toys inside
+            for (int t = 0; t < 5; t++)
+                drawMesh(s, arcade[i], toys[t]);
+            // not drawn: 0 and 13 (glass), 3-10 (extra toys from the showcase)
+        }
+        else if (i == PRIZE_WHEEL)
+        {
+            drawMesh(s, arcade[i], 16);    // stand
+            glm::mat4 spin = arcadeActive[2] ? wheelSpin(arcadeTimer[2]) : glm::mat4(1.0f);
+            drawMesh(s, arcade[i], WHEEL_MESH, spin);   // wheel, spinning during interaction 2     
+            drawMesh(s, arcade[i], 15);    // needle
+            // not drawn: 1-14 (text labels, their font texture is not included)
+        }
+        else
+            drawObject(s, arcade[i]);
+    }
+    // TODO (Member 1): claw (1), pinball flippers (2), neon sign (3)
 }
 
 #endif
