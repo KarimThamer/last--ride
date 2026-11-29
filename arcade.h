@@ -10,7 +10,7 @@
 #include "scene.h"
 
 // the 8 models of this scene (index names)
-enum ArcadeModel { VENDING, ARCADE_MACHINE, CLAW_MACHINE, PRIZE_WHEEL, PRIZE_COUNTER, GAME_CONSOLE, SOFA, NEON_SIGN, ARCADE_COUNT };
+enum ArcadeModel { VENDING, ARCADE_MACHINE, CLAW_MACHINE, PRIZE_WHEEL, AIR_HOCKEY, BOXING_MACHINE, SOFA, BASKETBALL, ARCADE_COUNT };
 SceneObject arcade[ARCADE_COUNT];
 
 // the walkable room (12 x 8)
@@ -153,6 +153,32 @@ void addTexture(SceneObject& o, int mesh, const char* file, const std::string& f
     o.model->meshes[mesh].textures.push_back(t);
 }
 
+// split ONE piece out of a mesh: every triangle whose centre is closer than `radius`
+// to `centre` goes into a NEW mesh (added at the end of the list); the rest stay.
+// returns the number of the new mesh
+int BALL_MESH = 0;   // the thrown basketball's mesh number (set in loadArcade)
+
+int splitMesh(SceneObject& o, int mesh, glm::vec3 centre, float radius)
+{
+    std::vector<Vertex>       vertices = o.model->meshes[mesh].vertices;   // copies
+    std::vector<unsigned int> indices  = o.model->meshes[mesh].indices;
+    std::vector<Texture>      textures = o.model->meshes[mesh].textures;
+
+    std::vector<unsigned int> piece, rest;
+    for (size_t i = 0; i + 2 < indices.size(); i += 3)   // one triangle = 3 indices
+    {
+        glm::vec3 c = (vertices[indices[i]].Position + vertices[indices[i + 1]].Position
+                     + vertices[indices[i + 2]].Position) / 3.0f;
+        std::vector<unsigned int>& dst = (glm::length(c - centre) < radius) ? piece : rest;
+        dst.push_back(indices[i]);
+        dst.push_back(indices[i + 1]);
+        dst.push_back(indices[i + 2]);
+    }
+    o.model->meshes[mesh] = Mesh(vertices, rest, textures);       // the mesh without the piece
+    o.model->meshes.push_back(Mesh(vertices, piece, textures));   // the piece on its own
+    return (int)o.model->meshes.size() - 1;
+}
+
 // load every model ONCE (called by main.cpp after glad is ready)
 void loadArcade()
 {
@@ -195,31 +221,70 @@ void loadArcade()
     arcade[CLAW_MACHINE].model->meshes[1].textures.clear();     // remove the broken .psd entry first!
     arcade[CLAW_MACHINE].model->meshes[1].textures.push_back(metal);
 
-    // prize wheel ("Wheel of Fortune" by nyu_grad_alley_2020, Sketchfab, CC BY)
-    arcade[PRIZE_WHEEL].model = new Model("models/arcade/prize_wheel/scene.gltf", true);
-    arcade[PRIZE_WHEEL].pos = glm::vec3(-1.5f, 0.02f, -0.35f);
-    arcade[PRIZE_WHEEL].scale = glm::vec3(0.26f);
-  
-
     // toys: the file does not link their texture, so we add it ourselves
     int toyMeshes[5] = { 11, 12, 14, 15, 16 };
     for (int t = 0; t < 5; t++)
         addTexture(arcade[CLAW_MACHINE], toyMeshes[t], "Claw_Machine_Toys_Diffuse_1.png", "models/arcade/claw_machine/textures");
-  
-  
 
-    // interaction zones (name, position, range, max angle, focus camera position, focus target)
-    // TODO (Member 1): set real positions once the models are placed
-    arcadeTargets[0] = { "Arcade machine", glm::vec3(-4.0f, 0.0f, -3.3f), 2.0f, 35.0f, glm::vec3(-4.0f, 1.6f, -1.6f), glm::vec3(-4.0f, 1.3f, -3.3f) };
-    arcadeTargets[1] = { "Claw machine",   glm::vec3( 1.5f, 0.0f, -3.2f), 1.8f, 30.0f, glm::vec3( 1.5f, 1.8f, -1.6f), glm::vec3( 1.5f, 1.4f, -3.2f) };
-    arcadeTargets[2] = { "Prize wheel",        glm::vec3(-1.5f, 0.0f, -3.2f), 1.8f, 30.0f, glm::vec3(-1.5f, 2.0f, -1.8f), glm::vec3(-1.5f, 0.9f, -3.2f) };
-    arcadeTargets[3] = { "Neon sign",      glm::vec3( 5.8f, 2.5f,  0.0f), 3.5f, 40.0f, glm::vec3( 3.0f, 2.0f,  0.0f), glm::vec3( 5.8f, 2.5f,  0.0f) };
+    // prize wheel ("Wheel of Fortune" by nyu_grad_alley_2020, Sketchfab, CC BY)
+    arcade[PRIZE_WHEEL].model = new Model("models/arcade/prize_wheel/scene.gltf", true);
+    arcade[PRIZE_WHEEL].pos = glm::vec3(-1.5f, 0.02f, -0.35f);
+    arcade[PRIZE_WHEEL].scale = glm::vec3(0.26f);
+
+    // basketball arcade ("Basketball Arcade" by LordSamueliSolo / Lady Lion Studios, Sketchfab, CC BY)
+    arcade[BASKETBALL].model = new Model("models/arcade/basketball/scene.gltf", true);
+    arcade[BASKETBALL].pos = glm::vec3(4.156f, -0.009f, -0.033f);
+    arcade[BASKETBALL].rot = glm::vec3(0.0f, 180.0f, 0.0f);
+    arcade[BASKETBALL].scale = glm::vec3(0.016f);
+    // mesh 0 holds all 4 balls (each 11.3 wide). Take out the front one (centre below,
+    // radius 7 > 11.3 / 2) as its own mesh, so only that ball gets thrown
+    BALL_MESH = splitMesh(arcade[BASKETBALL], 0, glm::vec3(76.28f, 48.35f, 3.08f), 7.0f);
+
+    // boxing machine ("boxing machine" by ikkakadoen / L-Scripts, Sketchfab, CC BY)
+    arcade[BOXING_MACHINE].model = new Model("models/arcade/boxing_machine/scene.gltf");
+    arcade[BOXING_MACHINE].pos = glm::vec3(-5.39f, 1.0f, 2.0f);
+    arcade[BOXING_MACHINE].rot = glm::vec3(0.0f, 90.0f, 0.0f);
+    arcade[BOXING_MACHINE].scale = glm::vec3(2.0f);
+
+    // air hockey table ("Air Hockey Arcade" by Lady Lion Studios, Sketchfab, CC BY)
+    arcade[AIR_HOCKEY].model = new Model("models/arcade/air_hockey/scene.gltf", true);
+    arcade[AIR_HOCKEY].pos = glm::vec3(-0.10f, 0.0f, 0.72f);
+    arcade[AIR_HOCKEY].scale = glm::vec3(0.47f);
+
+    // sofa ("Old Couch" by oisougabo, Sketchfab, CC BY)
+    arcade[SOFA].model = new Model("models/arcade/sofa/source/Couch_low.fbx");
+    for (int m = 0; m < (int)arcade[SOFA].model->meshes.size(); m++)   // the file links no texture
+        addTexture(arcade[SOFA], m, "Couch_Base_Color.png", "models/arcade/sofa/textures");  
+  
+    arcade[SOFA].pos = glm::vec3(-4.0f, -0.006f, 3.53f);
+    arcade[SOFA].rot = glm::vec3(0.0f, 180.0f, 0.0f);
+    arcade[SOFA].scale = glm::vec3(0.0085f);
+ 
+
+    // interaction zones: { name, centre on the floor, range, max angle, focus camera position, what it looks at }
+// 0 arcade machine: player stands in front (+z); camera looks at the screen
+    arcadeTargets[0] = { "Arcade machine", glm::vec3(-4.0f, 0.0f, -3.54f), 1.8f, 35.0f,
+                         glm::vec3(-4.0f, 1.6f, -2.0f),  glm::vec3(-4.0f, 1.35f, -3.5f) };
+    // 1 claw machine: camera looks down through the glass at the claw
+    arcadeTargets[1] = { "Claw machine",   glm::vec3(1.5f, 0.0f, -3.44f), 1.8f, 30.0f,
+                         glm::vec3(1.5f, 1.75f, -2.1f), glm::vec3(1.5f, 1.2f, -3.45f) };
+    // 2 prize wheel: camera faces the axle (-1.5, 1.07, -3.44), far enough to see the whole wheel
+    arcadeTargets[2] = { "Prize wheel",    glm::vec3(-1.5f, 0.0f, -3.53f), 2.0f, 35.0f,
+                         glm::vec3(-1.5f, 1.2f, -1.2f),  glm::vec3(-1.5f, 1.07f, -3.44f) };
+    // 3 basketball: player stands at the ball pit (-x end); camera behind the pit, looking towards the hoop
+    arcadeTargets[3] = { "Basketball",     glm::vec3(3.79f, 0.0f, 0.0f),  2.3f, 35.0f,
+                         glm::vec3(1.4f, 2.0f, 0.0f),   glm::vec3(4.4f, 1.5f, 0.0f) };
 }
 
 // called by the interaction system when the player presses E on target i
 void startArcadeInteraction(int i) { arcadeActive[i] = true;  arcadeTimer[i] = 0.0f; }
 // called when the interaction is over: back to the initial state
 void resetArcadeInteraction(int i) { arcadeActive[i] = false; arcadeTimer[i] = 0.0f; }
+
+// horror mode (key H, the shared `horror` flag): how strong the horror effects are right now.
+// 0 = normal, 1 = full horror. It eases in over 2 s when H is pressed and back out when it is
+// pressed again, so every object glides back to its normal state instead of jumping
+float horrorFade = 0.0f;
 
 // advance animations every frame
 void updateArcade(float dt)
@@ -231,7 +296,10 @@ void updateArcade(float dt)
             if (arcadeTimer[i] > INTERACT_TIME)   // animation over -> back to the initial state
                 resetArcadeInteraction(i);
         }
-    // TODO (Member 1): if (horror) animate objects slowly on their own
+
+    // move horrorFade towards 1 (horror on) or 0 (off), by at most 0.5 per second
+    float goal = horror ? 1.0f : 0.0f;
+    horrorFade += glm::clamp(goal - horrorFade, -0.5f * dt, 0.5f * dt);
 }
 
 // draw only ONE mesh of a model (e.g. just the screen), with its own extra matrix and tint
@@ -308,10 +376,119 @@ glm::mat4 wheelSpin(float t)
     m = glm::translate(m, -WHEEL_AXLE);                                      // 1. centre at the origin
     return m;
 }
+// ---------------------------------------------------------------------
+// interaction 3: a ball flies in an arc into the hoop, drops through the net,
+// squashes when it lands and rolls back to the pit
+// ---------------------------------------------------------------------
+// BALL_MESH is declared near the top of the file (set by splitMesh in loadArcade)
+const glm::vec3 BALL_CENTRE = glm::vec3(76.28f, 48.35f, 3.08f);   // centre of the thrown ball, FILE units
+const glm::vec3 TO_HOOP     = glm::vec3(-31.0f, 101.5f, -2.0f) - BALL_CENTRE;   // hoop - ball = (-107.28, 53.15, -5.08)
+const float     ARC_HEIGHT = 40.0f;                              // how much higher than a straight line
+
+glm::mat4 ballThrow(float t)
+{
+    glm::vec3 offset(0.0f);                 // where the ball is, relative to its start
+    glm::vec3 squash(1.0f);                 // its scale (1,1,1 = round)
+
+    if (t < 1.2f)                           // 1. flying: straight line to the hoop + a bump upwards
+    {
+        float p = t / 1.2f;
+        offset = TO_HOOP * p;
+        offset.y += ARC_HEIGHT * 4.0f * p * (1.0f - p);
+    }
+    else if (t < 1.5f)                      // 2. dropping through the net
+    {
+        float p = (t - 1.2f) / 0.3f;
+        offset = TO_HOOP + glm::vec3(0.0f, -20.0f * p, 0.0f);
+    }
+    else if (t < 1.75f)                     // 3. squash on landing, then back to round
+    {
+        offset = TO_HOOP + glm::vec3(0.0f, -20.0f, 0.0f);
+        float k = sin(3.14159f * (t - 1.5f) / 0.25f);          // 0 -> 1 -> 0
+        squash = glm::vec3(1.0f + 0.25f * k, 1.0f - 0.35f * k, 1.0f + 0.25f * k);
+    }
+    else if (t < 3.6f)                      // 4. rolling back to the pit
+    {
+        float p = glm::smoothstep(1.75f, 3.6f, t);
+        offset = (TO_HOOP + glm::vec3(0.0f, -20.0f, 0.0f)) * (1.0f - p);
+    }
+    // after 3.6 s: offset 0, squash 1 -> exactly the starting state
+
+    glm::mat4 m = glm::mat4(1.0f);
+    m = glm::translate(m, offset);                  // 3. move along the path
+    m = glm::translate(m, BALL_CENTRE);             // 2b. back to its place
+    m = glm::scale(m, squash);                      // 2a. squash around its own centre
+    m = glm::translate(m, -BALL_CENTRE);            // 1. centre at the origin
+    return m;
+}
+
+// ---------------------------------------------------------------------
+// HORROR MODE: objects move slowly on their own.
+// every function gets h = horrorFade: with h = 0 it returns "no change"
+// (identity matrix / white tint), so the objects are back in their normal state
+// ---------------------------------------------------------------------
+// apply m around `pivot` instead of the origin: move pivot to origin, transform, move back
+glm::mat4 aroundPivot(const glm::vec3& pivot, const glm::mat4& m)
+{
+    return glm::translate(glm::mat4(1.0f), pivot) * m * glm::translate(glm::mat4(1.0f), -pivot);
+}
+
+// a random-looking on/off switch that changes 12 times per second.
+// same idea as noise() for pixels: the same step number always gives the same "random" value
+float flicker(float time, float onChance)
+{
+    float step = floor(time * 12.0f);
+    float r = glm::fract(sin(step * 12.9898f) * 43758.5453f);   // pseudo-random 0..1 for this step
+    return (r < onChance) ? 1.0f : 0.0f;
+}
+
+// arcade screen: a dim red glow that glitches on and off
+glm::vec3 horrorScreenTint(float time, float h)
+{
+    glm::vec3 red = glm::vec3(4.0f, 0.4f, 0.4f) * (0.3f + 0.7f * flicker(time, 0.6f));
+    return glm::mix(glm::vec3(1.0f), red, h);
+}
+
+// claw: creeps down and back up about every 10 s, with sudden sideways twitches
+glm::mat4 horrorClaw(float time, float h)
+{
+    float down   = 0.5f - 0.5f * cos(time * 0.6f);                   // 0 -> 1 -> 0, smoothly
+    float twitch = 0.03f * sin(time * 40.0f) * flicker(time, 0.25f); // short jerks, 25% of the time
+    return glm::translate(glm::mat4(1.0f), h * glm::vec3(twitch, -CLAW_DROP * 0.7f * down, 0.0f));
+}
+
+// prize wheel: rocks back and forth (+-25 degrees) around its axle
+glm::mat4 horrorWheel(float time, float h)
+{
+    float angle = h * 25.0f * sin(time * 0.5f);
+    return aroundPivot(WHEEL_AXLE, glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f)));
+}
+
+// air hockey: the red pusher slides across the table by itself (FILE units, table is 4.4 long)
+const int HOCKEY_PUSHER_MESH = 7;
+glm::mat4 horrorPusher(float time, float h)
+{
+    float x = -1.6f * (0.5f - 0.5f * cos(time * 0.9f));   // towards the middle and back
+    float z = 0.4f * sin(time * 1.3f);                     // and from side to side
+    return glm::translate(glm::mat4(1.0f), h * glm::vec3(x, 0.0f, z));
+}
+
+// sofa: the 4 cushions "breathe", each scaled around its own centre (FILE units, from the inspector)
+const int       SOFA_CUSHIONS[4]       = { 1, 2, 4, 5 };   // seat right, seat left, back right, back left
+const glm::vec3 SOFA_CUSHION_CENTRE[4] = { glm::vec3( 44.1f, 36.5f,  17.7f), glm::vec3(-43.7f, 35.2f,  19.7f),
+                                           glm::vec3( 51.2f, 60.2f, -28.6f), glm::vec3(-49.9f, 60.8f, -25.1f) };
+glm::mat4 horrorBreath(float time, float h, int c)
+{
+    float b = h * sin(time * 1.2f + c);                     // + c: each cushion a little out of step
+    glm::vec3 grow(1.0f + 0.02f * b, 1.0f + 0.07f * b, 1.0f + 0.02f * b);   // mostly taller/flatter
+    return aroundPivot(SOFA_CUSHION_CENTRE[c], glm::scale(glm::mat4(1.0f), grow));
+}
 
 // draw the scene
 void drawArcade(const Shader& s, float time)
 {
+    float h = horrorFade;   // 0 = normal, 1 = full horror
+
     for (int i = 0; i < 6; i++)
         drawSurface(s, arcadeRoom[i]);
 
@@ -319,16 +496,16 @@ void drawArcade(const Shader& s, float time)
     {
         if (i == ARCADE_MACHINE)
         {
-            // cabinet normal, screen tinted while interaction 0 runs
-            glm::vec3 screen = arcadeActive[0] ? arcadeScreenTint(arcadeTimer[0]) : glm::vec3(1.0f);
+            // screen: interaction 0 colours first; otherwise the horror glitch (white = normal when h = 0)
+            glm::vec3 screen = arcadeActive[0] ? arcadeScreenTint(arcadeTimer[0]) : horrorScreenTint(time, h);
             drawMesh(s, arcade[i], 0);
             drawMesh(s, arcade[i], ARCADE_SCREEN_MESH, glm::mat4(1.0f), screen);
         }
         else if (i == CLAW_MACHINE)
         {
             drawMesh(s, arcade[i], 2);                       // cabinet
-            glm::mat4 claw = arcadeActive[1] ? clawAnimation(arcadeTimer[1]) : glm::mat4(1.0f);
-            drawMesh(s, arcade[i], CLAW_MESH, claw);         // the claw, moving during interaction 1                     
+            glm::mat4 claw = arcadeActive[1] ? clawAnimation(arcadeTimer[1]) : horrorClaw(time, h);
+            drawMesh(s, arcade[i], CLAW_MESH, claw);         // the claw: interaction 1, or horror creeping
             int toys[5] = { 11, 12, 14, 15, 16 };            // the toys inside
             for (int t = 0; t < 5; t++)
                 drawMesh(s, arcade[i], toys[t]);
@@ -337,15 +514,44 @@ void drawArcade(const Shader& s, float time)
         else if (i == PRIZE_WHEEL)
         {
             drawMesh(s, arcade[i], 16);    // stand
-            glm::mat4 spin = arcadeActive[2] ? wheelSpin(arcadeTimer[2]) : glm::mat4(1.0f);
-            drawMesh(s, arcade[i], WHEEL_MESH, spin);   // wheel, spinning during interaction 2     
+            glm::mat4 spin = arcadeActive[2] ? wheelSpin(arcadeTimer[2]) : horrorWheel(time, h);
+            drawMesh(s, arcade[i], WHEEL_MESH, spin);   // wheel: interaction 2, or horror rocking
             drawMesh(s, arcade[i], 15);    // needle
             // not drawn: 1-14 (text labels, their font texture is not included)
+        }
+        else if (i == BASKETBALL)
+        {
+            int parts[6] = { 1, 5, 2, 3, 4, 6 };            // frame, wood, backboard, hoop, net, netting
+            for (int p = 0; p < 6; p++)
+                drawMesh(s, arcade[i], parts[p]);
+            glm::mat4 ball = arcadeActive[3] ? ballThrow(arcadeTimer[3]) : glm::mat4(1.0f);
+            drawMesh(s, arcade[i], 0);                       // the other 3 balls, resting in the pit
+            drawMesh(s, arcade[i], BALL_MESH, ball);         // the front ball, thrown during interaction 3
+            // not drawn: 7 (Sketchfab's huge background sphere)
+        }
+        else if (i == AIR_HOCKEY)
+        {
+            for (int m = 1; m < (int)arcade[i].model->meshes.size(); m++)
+            {
+                if (m == 5) continue;                        // 5 = glass divider (transparent)
+                glm::mat4 extra = (m == HOCKEY_PUSHER_MESH) ? horrorPusher(time, h) : glm::mat4(1.0f);
+                drawMesh(s, arcade[i], m, extra);            // the red pusher slides by itself in horror mode
+            }
+            // not drawn: 0 (Sketchfab's background sphere), 5 (glass)
+        }
+        else if (i == SOFA)
+        {
+            for (int m = 0; m < (int)arcade[i].model->meshes.size(); m++)
+            {
+                glm::mat4 extra = glm::mat4(1.0f);
+                for (int c = 0; c < 4; c++)                  // is this mesh one of the 4 cushions?
+                    if (m == SOFA_CUSHIONS[c]) extra = horrorBreath(time, h, c);
+                drawMesh(s, arcade[i], m, extra);            // cushions breathe in horror mode
+            }
         }
         else
             drawObject(s, arcade[i]);
     }
-    // TODO (Member 1): claw (1), pinball flippers (2), neon sign (3)
 }
 
 #endif
