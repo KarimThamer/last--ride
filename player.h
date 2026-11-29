@@ -36,22 +36,33 @@ glm::vec3 playerLookDir()
 
 void loadPlayer()
 {
-    // TODO (Member 2): playerBody.model = new Model("models/player/....obj");
+    playerBody.model = new Model("models/player/source/man.fbx");
+    playerBody.scale = glm::vec3(0.01f);                            // the file is in centimetres: 181 -> 1.81 m tall
 }
 
 // called every frame by main.cpp with the bounds of the current scene
 void updatePlayer(GLFWwindow* window, float dt, const Bounds& b)
 {
-    if (playerLocked) return;
-    // TODO (Member 2): W/S/A/D move along playerFrontXZ() * speed * dt
-    // TODO (Member 2): arrow keys change playerYaw / playerPitch * turnSpeed * dt (clamp pitch)
-    // TODO (Member 2): glm::clamp playerPos.x / .z inside b (keep a small margin)
+    if (playerLocked) return;                                       // an interaction is playing: do not move
+    float step = 3.0f * dt;                                         // 3 metres per second x time of the frame
+    glm::vec3 front = playerFrontXZ(), right = glm::vec3(-front.z, 0.0f, front.x);   // forward and right directions
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) playerPos += front * step;    // W forward
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) playerPos -= front * step;    // S back
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) playerPos += right * step;    // D right
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) playerPos -= right * step;    // A left
+    if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) playerYaw   += 90.0f * dt;   // arrows turn 90 degrees per second
+    if (glfwGetKey(window, GLFW_KEY_LEFT)  == GLFW_PRESS) playerYaw   -= 90.0f * dt;
+    if (glfwGetKey(window, GLFW_KEY_UP)    == GLFW_PRESS) playerPitch += 90.0f * dt;
+    if (glfwGetKey(window, GLFW_KEY_DOWN)  == GLFW_PRESS) playerPitch -= 90.0f * dt;
+    playerPitch = glm::clamp(playerPitch, -80.0f, 80.0f);           // not past straight up / down
+    playerPos.x = glm::clamp(playerPos.x, b.minX + 0.5f, b.maxX - 0.5f);   // stay inside the fence (0.5 m away from it)
+    playerPos.z = glm::clamp(playerPos.z, b.minZ + 0.5f, b.maxZ - 0.5f);
 }
 
 void drawPlayer(const Shader& s)
 {
     playerBody.pos = playerPos;
-    playerBody.rot = glm::vec3(0.0f, -playerYaw - 90.0f, 0.0f);   // adjust to how the model faces
+    playerBody.rot = glm::vec3(-90.0f, -playerYaw - 90.0f, 0.0f);   // -90 around x: the file is Z-up. adjust to how the model faces
     drawObject(s, playerBody);
 }
 
